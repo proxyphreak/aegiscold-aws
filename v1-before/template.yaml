@@ -1,0 +1,95 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  AegisCold v1 (Before) - Naive synchronous cold-chain telemetry ingestion.
+  Intentionally exhibits Well-Architected anti-patterns across Reliability,
+  Security, Performance Efficiency, and Cost Optimization.
+
+Globals:
+  Function:
+    Timeout: 10
+    Runtime: python3.12
+    MemorySize: 1024  # Over-provisioned for simple JSON parsing
+
+Resources:
+  # Anti-pattern 1 (Security): Overly permissive wildcard IAM role
+  NaiveTelemetryRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: NaiveWildcardPolicy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:*
+                  - sns:*
+                  - s3:*
+                  - logs:*
+                Resource: '*'
+
+  # Anti-pattern 2 (Security & Cost): Unencrypted DynamoDB with no TTL
+  TelemetryTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: aegiscold-v1-telemetry
+      BillingMode: PROVISIONED
+      ProvisionedThroughput:
+        ReadCapacityUnits: 5
+        WriteCapacityUnits: 5  # Easily throttled during blackout reconnect storms
+      AttributeDefinitions:
+        - AttributeName: clinic_id
+          AttributeType: S
+        - AttributeName: timestamp
+          AttributeType: S
+      KeySchema:
+        - AttributeName: clinic_id
+          KeyType: HASH
+        - AttributeName: timestamp
+          KeyType: RANGE
+
+  # Anti-pattern 3 (Security): Publicly writable unencrypted S3 audit bucket
+  AuditBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub 'aegiscold-v1-audit-${AWS::AccountId}'
+
+  ExcursionAlertTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: aegiscold-v1-alerts
+
+  # Anti-pattern 4 (Reliability & Performance): Synchronous API -> Lambda -> DynamoDB/SNS
+  # No SQS buffer, no DLQ, no idempotency, no payload signature verification
+  IngestTelemetryFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/
+      Handler: ingest.lambda_handler
+      Role: !GetAtt NaiveTelemetryRole.Arn
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref TelemetryTable
+          ALERT_TOPIC_ARN: !Ref ExcursionAlertTopic
+          AUDIT_BUCKET: !Ref AuditBucket
+      Events:
+        TelemetryApi:
+          Type: Api
+          Properties:
+            Path: /telemetry
+            Method: post
+
+Outputs:
+  TelemetryApiUrl:
+    Description: API Gateway endpoint URL for v1 Before
+    Value: !Sub 'https://${ServerlessRestApi}.execute-api.${AWS::Region}.amazonaws.com/Prod/telemetry'
+  DynamoTable:
+    Value: !Ref TelemetryTable
