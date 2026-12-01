@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AegisCold — AWS Well-Architected Before vs. After Dashboard</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --card: #111827;
+      --border: #1f2937;
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+      --red: #ef4444;
+      --green: #10b981;
+      --blue: #38bdf8;
+      --amber: #f59e0b;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: radial-gradient(circle at top right, #172554 0%, var(--bg) 45%);
+      color: var(--text);
+      padding: 28px 28px 96px;
+      line-height: 1.5;
+    }
+    .container { max-width: 1180px; margin: 0 auto; }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 16px;
+      margin-bottom: 24px;
+      padding-bottom: 18px;
+      border-bottom: 1px solid var(--border);
+    }
+    .badge {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      background: rgba(56, 189, 248, 0.14);
+      color: var(--blue);
+      border: 1px solid rgba(56, 189, 248, 0.3);
+    }
+    h1 { font-size: 26px; font-weight: 700; margin-top: 6px; }
+    .subtitle { color: var(--muted); font-size: 14px; }
+    .actions { display: flex; gap: 10px; flex-wrap: wrap; }
+    .btn {
+      background: linear-gradient(135deg, #0284c7, #2563eb);
+      color: white;
+      border: none;
+      padding: 10px 16px;
+      border-radius: 10px;
+      font-weight: 600;
+      cursor: pointer;
+      font-size: 13px;
+    }
+    .btn-green { background: linear-gradient(135deg, #059669, #10b981); }
+    .btn:hover { filter: brightness(1.1); }
+
+    .grid-4 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 16px;
+      margin-bottom: 22px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px;
+      transition: box-shadow 0.3s ease, border-color 0.3s ease;
+    }
+    .card.highlight {
+      border-color: var(--blue);
+      box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25);
+    }
+    .kpi-label { font-size: 13px; color: var(--muted); margin-bottom: 8px; }
+    .kpi-row { display: flex; align-items: baseline; gap: 12px; }
+    .before-val { font-size: 20px; font-weight: 600; color: var(--red); text-decoration: line-through; opacity: 0.85; }
+    .arrow { color: var(--muted); }
+    .after-val { font-size: 30px; font-weight: 800; color: var(--green); }
+    .kpi-note { font-size: 12px; color: var(--muted); margin-top: 8px; }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+      gap: 20px;
+      margin-bottom: 22px;
+    }
+    h2 { font-size: 17px; margin-bottom: 14px; }
+    .bar-group { margin-bottom: 16px; }
+    .bar-label { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 6px; }
+    .bar-track {
+      height: 12px;
+      background: #1f2937;
+      border-radius: 999px;
+      overflow: hidden;
+      margin-bottom: 6px;
+    }
+    .bar-fill-before { height: 100%; background: linear-gradient(90deg, #dc2626, #f87171); border-radius: 999px; transition: width 0.8s ease; }
+    .bar-fill-after { height: 100%; background: linear-gradient(90deg, #059669, #34d399); border-radius: 999px; transition: width 0.8s ease; }
+
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; }
+    .pill-bad { color: #fca5a5; background: rgba(239, 68, 68, 0.15); padding: 2px 8px; border-radius: 6px; }
+    .pill-good { color: #6ee7b7; background: rgba(16, 185, 129, 0.15); padding: 2px 8px; border-radius: 6px; }
+
+    .arch-box {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .arch-row {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 12px;
+      border-radius: 10px;
+      background: #0f172a;
+      border: 1px solid var(--border);
+    }
+    .arch-tag {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 6px;
+      margin-right: 4px;
+    }
+    .tag-v1 { background: rgba(239, 68, 68, 0.2); color: #fca5a5; }
+    .tag-v2 { background: rgba(16, 185, 129, 0.2); color: #6ee7b7; }
+    .node {
+      background: #1e293b;
+      border: 1px solid #334155;
+      padding: 6px 10px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .node.bad { border-color: rgba(239, 68, 68, 0.6); color: #fecaca; }
+    .node.good { border-color: rgba(16, 185, 129, 0.6); color: #a7f3d0; }
+
+    .narrator-bar {
+      position: fixed;
+      bottom: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(1120px, calc(100% - 32px));
+      background: rgba(15, 23, 42, 0.95);
+      border: 1px solid rgba(56, 189, 248, 0.4);
+      border-radius: 12px;
+      padding: 12px 18px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 14px;
+      backdrop-filter: blur(8px);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+    }
+    .narrator-text { font-size: 13px; color: #e2e8f0; }
+    .narrator-step { font-size: 11px; font-weight: 700; color: var(--blue); text-transform: uppercase; letter-spacing: 0.05em; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <span class="badge">AWS Well-Architected Review — Before &amp; After Proof</span>
+        <h1>AegisCold: Vaccine Cold-Chain Guardian</h1>
+        <p class="subtitle">Blackout Reconnect Storm Benchmark (400 unique clinic packets + 25% duplicate retries)</p>
+      </div>
+      <div class="actions">
+        <button class="btn" onclick="animateBars()">Replay Storm Metrics</button>
+        <button class="btn btn-green" id="walkthrough-btn" onclick="toggleWalkthrough()">Start Video Walkthrough</button>
+      </div>
+    </header>
+
+    <div class="grid-4" id="kpi-grid"></div>
+
+    <div class="card highlight" id="arch-card" style="margin-bottom: 22px;">
+      <h2>Architecture Transformation (v1 Wednesday &rarr; v2 Monday)</h2>
+      <div class="arch-box">
+        <div class="arch-row">
+          <span class="arch-tag tag-v1">v1 BEFORE</span>
+          <span class="node">Clinic Sensors</span> &rarr;
+          <span class="node">API Gateway</span> &rarr;
+          <span class="node bad">Sync Lambda (1024MB, * IAM)</span> &rarr;
+          <span class="node bad">DynamoDB 5 WCU (Throttles!)</span> +
+          <span class="node bad">Per-Event S3 + Duplicate SNS</span>
+        </div>
+        <div class="arch-row">
+          <span class="arch-tag tag-v2">v2 AFTER</span>
+          <span class="node">Clinic Sensors (HMAC)</span> &rarr;
+          <span class="node good">Edge Lambda (202 ACK)</span> &rarr;
+          <span class="node good">SQS FIFO + 14d DLQ + Alarm</span> &rarr;
+          <span class="node good">ARM64 Batch Processor</span> &rarr;
+          <span class="node good">DynamoDB On-Demand (Idempotent + TTL)</span> +
+          <span class="node good">EventBridge &rarr; KMS SNS</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card" id="bars-card">
+        <h2>Reliability &amp; Latency Comparison</h2>
+        <div id="bars-container"></div>
+      </div>
+
+      <div class="card" id="pillars-card">
+        <h2>AWS Well-Architected Pillar Breakdown</h2>
+        <table>
+          <thead>
+            <tr><th>Pillar</th><th>v1 (Wednesday)</th><th>v2 (Monday)</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Reliability</td>
+              <td><span class="pill-bad">5 WCU Throttle, No DLQ</span></td>
+              <td><span class="pill-good">SQS FIFO + DLQ + Alarm</span></td>
+            </tr>
+            <tr>
+              <td>Security</td>
+              <td><span class="pill-bad">* Wildcard IAM, No Auth</span></td>
+              <td><span class="pill-good">Least-Privilege + KMS + HMAC</span></td>
+            </tr>
+            <tr>
+              <td>Performance</td>
+              <td><span class="pill-bad">Sync S3 + DynamoDB</span></td>
+              <td><span class="pill-good">Async 202 + Batching</span></td>
+            </tr>
+            <tr>
+              <td>Cost Optimization</td>
+              <td><span class="pill-bad">1024MB x86, No TTL</span></td>
+              <td><span class="pill-good">256MB ARM64 + 90d TTL</span></td>
+            </tr>
+            <tr>
+              <td>Operational Excellence</td>
+              <td><span class="pill-bad">Silent Drops</span></td>
+              <td><span class="pill-good">X-Ray + Partial Batch Fail</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="narrator-bar" id="narrator-bar" style="display:none;">
+    <div>
+      <div class="narrator-step" id="narrator-step">Step 1 of 4</div>
+      <div class="narrator-text" id="narrator-text"></div>
+    </div>
+    <button class="btn" onclick="nextWalkthroughStep()">Next &rarr;</button>
+  </div>
+
+  <script>
+    /* BENCHMARK_DATA_START */
+window.AEGIS_DATA = {"v1_before": {"version": "v1-before", "total_requests": 494, "failed_requests": 164, "data_loss_pct": 26.7, "unique_stored": 293, "expected_unique": 400, "excursions_expected": 76, "excursions_captured": 46, "total_alerts_sent": 50, "duplicate_alerts": 4, "p50_latency_ms": 623.4, "p99_latency_ms": 723.6, "lambda_mem_mb": 1024, "arch": "x86_64", "est_monthly_cost_usd": 148.5, "security_score": 28, "reliability_score": 32}, "v2_after": {"version": "v2-after", "total_requests": 494, "accepted_requests": 494, "failed_requests": 0, "data_loss_pct": 0.0, "unique_stored": 400, "expected_unique": 400, "excursions_expected": 76, "excursions_captured": 76, "total_alerts_sent": 76, "duplicate_alerts": 0, "p50_latency_ms": 58.3, "p99_latency_ms": 90.3, "lambda_mem_mb": 256, "arch": "arm64 (Graviton2)", "est_monthly_cost_usd": 41.2, "security_score": 96, "reliability_score": 99}};
+/* BENCHMARK_DATA_END */
+
+    function render() {
+      const { v1_before: v1, v2_after: v2 } = window.AEGIS_DATA;
+      const kpis = [
+        { label: "Telemetry Data Loss", before: `${v1.data_loss_pct}%`, after: `${v2.data_loss_pct}%`, note: "Zero lost cold-chain excursions" },
+        { label: "Duplicate Alert Storms", before: `${v1.duplicate_alerts}`, after: `${v2.duplicate_alerts}`, note: "SQS FIFO + DynamoDB Idempotency" },
+        { label: "p99 Ingestion Latency", before: `${v1.p99_latency_ms} ms`, after: `${v2.p99_latency_ms} ms`, note: "Async 202 Accepted via SQS" },
+        { label: "Est. Monthly Cost", before: `$${v1.est_monthly_cost_usd}`, after: `$${v2.est_monthly_cost_usd}`, note: "72% savings via ARM64 + Batching" }
+      ];
+
+      document.getElementById("kpi-grid").innerHTML = kpis.map(k => `
+        <div class="card">
+          <div class="kpi-label">${k.label}</div>
+          <div class="kpi-row">
+            <span class="before-val">${k.before}</span>
+            <span class="arrow">&rarr;</span>
+            <span class="after-val">${k.after}</span>
+          </div>
+          <div class="kpi-note">${k.note}</div>
+        </div>
+      `).join("");
+
+      const metrics = [
+        { name: "Reliability Score (higher is better)", b: v1.reliability_score, a: v2.reliability_score, max: 100, unit: "/100" },
+        { name: "Security Score (higher is better)", b: v1.security_score, a: v2.security_score, max: 100, unit: "/100" },
+        { name: "Data Loss % (lower is better)", b: v1.data_loss_pct, a: v2.data_loss_pct, max: 50, unit: "%" },
+        { name: "Monthly Compute Cost (lower is better)", b: v1.est_monthly_cost_usd, a: v2.est_monthly_cost_usd, max: 160, unit: " USD" }
+      ];
+
+      document.getElementById("bars-container").innerHTML = metrics.map(m => `
+        <div class="bar-group">
+          <div class="bar-label">
+            <span>${m.name}</span>
+            <span>Before: <b>${m.b}${m.unit}</b> | After: <b>${m.a}${m.unit}</b></span>
+          </div>
+          <div class="bar-track"><div class="bar-fill-before" data-w="${Math.min(100, (m.b / m.max) * 100)}%" style="width: 0%"></div></div>
+          <div class="bar-track"><div class="bar-fill-after" data-w="${Math.min(100, (m.a / m.max) * 100)}%" style="width: 0%"></div></div>
+        </div>
+      `).join("");
+
+      setTimeout(animateBars, 80);
+    }
+
+    function animateBars() {
+      document.querySelectorAll("[data-w]").forEach(el => {
+        el.style.width = "0%";
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => { el.style.width = el.getAttribute("data-w"); });
+        });
+      });
+    }
+
+    const walkthroughSteps = [
+      { id: "kpi-grid", title: "Step 1/4 — The Blackout Storm Problem", text: "When 400 clinic sensors reconnect after a blackout, v1 drops 26.7% of alerts and triggers duplicate alert storms." },
+      { id: "pillars-card", title: "Step 2/4 — Well-Architected Review Findings", text: "The Agent Toolkit Well-Architected Review flagged synchronous 5-WCU DynamoDB writes, missing DLQ, wildcard IAM, and 1024MB x86 Lambdas." },
+      { id: "arch-card", title: "Step 3/4 — v2 Architecture Fix", text: "We decoupled ingestion with HMAC verification, SQS FIFO + 14-day DLQ, ARM64 batching, conditional DynamoDB writes, and KMS encryption." },
+      { id: "bars-card", title: "Step 4/4 — Verified Before & After Impact", text: "Result: 0.0% data loss, 0 duplicate alerts, 86.5% lower p99 latency, and 72.3% lower monthly compute cost." }
+    ];
+    let wtIndex = -1;
+    let wtTimer = null;
+
+    function applyWalkthroughStep(idx) {
+      document.querySelectorAll(".card").forEach(c => c.classList.remove("highlight"));
+      const step = walkthroughSteps[idx];
+      const target = document.getElementById(step.id);
+      if (target) {
+        target.classList.add("highlight");
+        target.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+      document.getElementById("narrator-step").textContent = step.title;
+      document.getElementById("narrator-text").textContent = step.text;
+      if (idx === 3) animateBars();
+    }
+
+    function nextWalkthroughStep() {
+      wtIndex = (wtIndex + 1) % walkthroughSteps.length;
+      applyWalkthroughStep(wtIndex);
+    }
+
+    function toggleWalkthrough() {
+      const bar = document.getElementById("narrator-bar");
+      const btn = document.getElementById("walkthrough-btn");
+      if (wtTimer) {
+        clearInterval(wtTimer);
+        wtTimer = null;
+        bar.style.display = "none";
+        btn.textContent = "Start Video Walkthrough";
+        document.querySelectorAll(".card").forEach(c => c.classList.remove("highlight"));
+        return;
+      }
+      bar.style.display = "flex";
+      btn.textContent = "Stop Walkthrough";
+      wtIndex = 0;
+      applyWalkthroughStep(0);
+      wtTimer = setInterval(nextWalkthroughStep, 6500);
+    }
+
+    render();
+  </script>
+</body>
+</html>
