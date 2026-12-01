@@ -1,0 +1,198 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  AegisCold v2 (After) - AWS Well-Architected cold-chain telemetry architecture.
+  Implements SQS FIFO buffering, DLQ + CloudWatch alarms, DynamoDB Pay-Per-Request
+  with idempotency & TTL, KMS encryption, ARM64 Graviton2 Lambdas, and least-privilege IAM.
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Architectures:
+      - arm64
+    MemorySize: 256
+    Timeout: 15
+    Tracing: Active
+
+Parameters:
+  HmacSecret:
+    Type: String
+    NoEcho: true
+    Default: aegiscold-demo-hmac-secret-2026
+    Description: Shared HMAC secret for edge sensor payload verification (use Secrets Manager in prod)
+
+Resources:
+  # 1. Security: Customer-Managed KMS Key with Automatic Rotation
+  TelemetryKmsKey:
+    Type: AWS::KMS::Key
+    Properties:
+      Description: KMS CMK for AegisCold SQS, DynamoDB, S3, and SNS encryption
+      EnableKeyRotation: true
+      KeyPolicy:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: EnableRootPermissions
+            Effect: Allow
+            Principal:
+              AWS: !Sub 'arn:aws:iam::${AWS::AccountId}:root'
+            Action: 'kms:*'
+            Resource: '*'
+
+  # 2. Reliability: SQS FIFO + Dead-Letter Queue
+  TelemetryDLQ:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: aegiscold-v2-telemetry-dlq.fifo
+      FifoQueue: true
+      KmsMasterKeyId: !Ref TelemetryKmsKey
+      MessageRetentionPeriod: 1209600  # 14 days for replay
+
+  TelemetryQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: aegiscold-v2-telemetry.fifo
+      FifoQueue: true
+      ContentBasedDeduplication: false
+      KmsMasterKeyId: !Ref TelemetryKmsKey
+      VisibilityTimeout: 60
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt TelemetryDLQ.Arn
+        maxReceiveCount: 3
+
+  # 3. Cost & Performance: On-Demand DynamoDB with KMS + TTL + Point-in-Time Recovery
+  TelemetryTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: aegiscold-v2-telemetry
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification:
+        SSEEnabled: true
+        SSEType: KMS
+        KMSMasterKeyId: !Ref TelemetryKmsKey
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      TimeToLiveSpecification:
+        AttributeName: ttl
+        Enabled: true
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+        - AttributeName: sk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+        - AttributeName: sk
+          KeyType: RANGE
+
+  # 4. Security: Private, KMS-Encrypted S3 Audit Bucket
+  AuditBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub 'aegiscold-v2-audit-${AWS::AccountId}'
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: aws:kms
+              KMSMasterKeyID: !Ref TelemetryKmsKey
+
+  # 5. Decoupled Excursion Alerting via EventBridge + KMS-Encrypted SNS
+  ExcursionAlertTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: aegiscold-v2-alerts
+      KmsMasterKeyId: !Ref TelemetryKmsKey
+
+  ExcursionEventRule:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: aegiscold-v2-excursion-rule
+      EventPattern:
+        source:
+          - aegiscold.processor
+        detail-type:
+          - ColdChainExcursion
+      Targets:
+        - Arn: !Ref ExcursionAlertTopic
+          Id: SendToExcursionSns
+
+  # 6. Edge Receiver Lambda (Fast ACK + HMAC Auth + SQS Enqueue)
+  EdgeIngestFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/
+      Handler: edge_ingest.lambda_handler
+      Environment:
+        Variables:
+          QUEUE_URL: !Ref TelemetryQueue
+          HMAC_SECRET: !Ref HmacSecret
+      Policies:
+        - SQSSendMessagePolicy:
+            QueueName: !GetAtt TelemetryQueue.QueueName
+        - KMSDecryptPolicy:
+            KeyId: !Ref TelemetryKmsKey
+      Events:
+        TelemetryApi:
+          Type: Api
+          Properties:
+            Path: /telemetry
+            Method: post
+
+  # 7. Batch Stream Processor Lambda (Idempotent + Partial Batch Failure Support)
+  StreamProcessorFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/
+      Handler: stream_processor.lambda_handler
+      ReservedConcurrentExecutions: 25
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref TelemetryTable
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref TelemetryTable
+        - EventBridgePutEventsPolicy:
+            EventBusName: default
+        - KMSDecryptPolicy:
+            KeyId: !Ref TelemetryKmsKey
+      Events:
+        TelemetrySqsEvent:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt TelemetryQueue.Arn
+            BatchSize: 10
+            FunctionResponseTypes:
+              - ReportBatchItemFailures
+
+  # 8. Operational Excellence: Alarm when any message lands in DLQ
+  DlqDepthAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: aegiscold-v2-dlq-not-empty
+      AlarmDescription: Triggers if any cold-chain telemetry packet fails 3 retries and enters DLQ
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions:
+        - Name: QueueName
+          Value: !GetAtt TelemetryDLQ.QueueName
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      AlarmActions:
+        - !Ref ExcursionAlertTopic
+
+Outputs:
+  TelemetryApiUrl:
+    Description: API Gateway endpoint URL for v2 After
+    Value: !Sub 'https://${ServerlessRestApi}.execute-api.${AWS::Region}.amazonaws.com/Prod/telemetry'
+  TelemetryQueueUrl:
+    Value: !Ref TelemetryQueue
+  TelemetryDLQUrl:
+    Value: !Ref TelemetryDLQ
