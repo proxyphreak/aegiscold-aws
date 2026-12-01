@@ -1,0 +1,41 @@
+{
+  "v1_before": {
+    "version": "v1-before",
+    "total_requests": 494,
+    "failed_requests": 164,
+    "data_loss_pct": 26.7,
+    "unique_stored": 293,
+    "expected_unique": 400,
+    "excursions_expected": 76,
+    "excursions_captured": 46,
+    "total_alerts_sent": 50,
+    "duplicate_alerts": 4,
+    "p50_latency_ms": 623.4,
+    "p99_latency_ms": 723.6,
+    "lambda_mem_mb": 1024,
+    "arch": "x86_64",
+    "est_monthly_cost_usd": 148.5,
+    "security_score": 28,
+    "reliability_score": 32
+  },
+  "v2_after": {
+    "version": "v2-after",
+    "total_requests": 494,
+    "accepted_requests": 494,
+    "failed_requests": 0,
+    "data_loss_pct": 0.0,
+    "unique_stored": 400,
+    "expected_unique": 400,
+    "excursions_expected": 76,
+    "excursions_captured": 76,
+    "total_alerts_sent": 76,
+    "duplicate_alerts": 0,
+    "p50_latency_ms": 58.3,
+    "p99_latency_ms": 90.3,
+    "lambda_mem_mb": 256,
+    "arch": "arm64 (Graviton2)",
+    "est_monthly_cost_usd": 41.2,
+    "security_score": 96,
+    "reliability_score": 99
+  }
+}
